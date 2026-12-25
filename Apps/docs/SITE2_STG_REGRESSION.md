@@ -4,7 +4,7 @@
 
 実施先: `https://stg.query-learning-bb.pages.dev/`
 
-この確認はSTG Preview bindingが承認済みの学習専用Hyperdriveへ接続し、PostgreSQL互換性検証済みの代表問題が用意されている場合だけ実施する。次の項目を事実確認前に合格扱いにしない。
+この確認はSTG bindingが承認済みの学習専用Hyperdriveへ接続し、PostgreSQL互換性検証済みの代表問題が用意されている場合だけ実施する。次の項目を事実確認前に合格扱いにしない。
 
 ## 実施記録
 
@@ -41,4 +41,4 @@
 
 ## 現在の制約
 
-この作業環境では `LEARNING_DATABASE_URL` と `CLOUDFLARE_API_TOKEN` が設定されておらず、STG binding・deployment・サイト反映値も読み取れていない。従って、DB値の照合、更新反映、負荷計測、Progressを含むSTG画面回帰は未実施。検証を完了するにはCloudflare Previewの接続binding、STG URL認証、Site1で確認済み代表試合キーと反映時刻が必要。
+この作業環境では `LEARNING_DATABASE_URL` と `CLOUDFLARE_API_TOKEN` が設定されておらず、STG binding・deployment・サイト反映値も読み取れていない。従って、DB値の照合、更新反映、負荷計測、Progressを含むSTG画面回帰は未実施。検証を完了するにはSTGの接続binding、STG URL認証、Site1で確認済み代表試合キーと反映時刻が必要。

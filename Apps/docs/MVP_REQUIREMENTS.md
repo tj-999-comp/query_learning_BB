@@ -266,7 +266,7 @@ MVPでは`SELECT`または`WITH`から始まる単一の読み取りSQLだけを
 | SQLite実行方式 | sql.jsによるブラウザ内完結 | サーバー側では実行しない |
 | 学習情報保存方式 | Cloudflare KV + `localStorage` | KVを端末間同期の正本とし、localStorageは初回移行・キャッシュ・障害時フォールバックに使う |
 | ホスティング | Cloudflare Pages Free | `Apps`をRoot directoryとし、`Apps/scripts/build-pages.sh`で公開成果物を作成する。初期URLは`*.pages.dev` |
-| CI/CD | Cloudflare Pages Git連携 | `main`ブランチを本番環境へ自動デプロイする。Preview環境はSecret設定漏れに注意する |
+| CI/CD | Cloudflare Pages Git連携 | `main`ブランチを本番環境へ自動デプロイする。STG環境はSecret設定漏れに注意する |
 | エラー監視 | Cloudflare Pages / Functionsのログを確認 | MVPでは専用監視サービスを導入せず、公開時のログ確認と手動スモークテストを行う |
 | データ更新運用 | 更新なし | 初回取り込み後はCSV・SQLiteデータを更新しない |
 

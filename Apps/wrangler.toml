@@ -6,3 +6,7 @@ pages_build_output_dir = "./public"
 [[kv_namespaces]]
 binding = "PROGRESS_KV"
 id = "60874002e24041be8154a96d3cbc974b"
+
+[[env.preview.hyperdrive]]
+binding = "LEARNING_DB"
+id = "e0f7613c256a412a9fd4114dab077351"

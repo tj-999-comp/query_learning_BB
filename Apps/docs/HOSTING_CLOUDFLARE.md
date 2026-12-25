@@ -3,7 +3,7 @@
 ## 採用構成
 
 - ホスティング: Cloudflare Pages Free
-- 公開方式: `stg`ブランチでPreviewを確認し、明示承認後に`main`へ反映してProductionへデプロイ
+- 公開方式: `stg`ブランチのSTG環境で確認し、明示承認後に`main`へ反映してProductionへデプロイ
 - PagesのRoot directory: `Apps`
 - Build command: `bash scripts/build-pages.sh`
 - Build output directory: `public`
@@ -14,7 +14,7 @@
 
 ## 環境
 
-- STG（Preview）: `https://stg.query-learning-bb.pages.dev/`
+- STG: `https://stg.query-learning-bb.pages.dev/`
 - 本番（Production）: `https://query-learning-bb.pages.dev/`
 
 STGと本番は別環境として扱う。本番URLでの確認だけではSTG確認の代わりにならない。
@@ -40,7 +40,7 @@ id = "取得したNamespace ID"
 
 その変更を承認済みのリリースとして`main`へPushすると、Git連携のPagesがWrangler設定を含むProduction deploymentを作成する。`npx wrangler pages deployment list --project-name query-learning-bb`で、対象CommitのDeploymentが`Active`になったことを確認する。KV NamespaceのIDや認証情報はリポジトリへ保存しない。バインディング未設定時はアプリがlocalStorageへフォールバックするため、公開後に同期状態が「端末間で同期されます」と表示されることを確認する。
 
-Preview環境をProductionと分離する場合は、Preview用Namespaceを別途作成し、Wranglerの`[[env.preview.kv_namespaces]]`で`PROGRESS_KV`を上書きする。環境設定を上書きする場合は、Cloudflare公式の非継承キーの注意事項を確認する。既存のWrangler設定を保持するため、`npx wrangler pages download config`は実行しない。
+STGをProductionと分離する場合は、STG用Namespaceを別途作成し、Wranglerの`[[env.preview.kv_namespaces]]`で`PROGRESS_KV`を上書きする。STG向けHyperdrive binding `LEARNING_DB` も `Apps/wrangler.toml` の `[[env.preview.hyperdrive]]` に設定する。Cloudflareの設定キー `env.preview` はSTG用deployment設定を指す。環境設定を上書きする場合は、Cloudflare公式の非継承キーの注意事項を確認する。既存のWrangler設定を保持するため、`npx wrangler pages download config`は実行しない。
 
 同じBasic認証情報で利用する端末が同じ進捗を共有する。初回同期時は既存localStorageとサーバー状態を統合し、その後はサーバー状態を正本とする。通信障害時はローカル変更を保持して復旧後に再送する。
 
@@ -69,7 +69,7 @@ CSV、CSV取り込みスクリプト、テーブル定義、要件書などは�
 本番反映には、必ず次の順序と承認ゲートを適用する。
 
 1. 実装用ブランチから`stg`へ反映するPull Requestを作成する。
-2. `stg`へのマージ後、STG Preview deploymentが生成されるのを待つ。
+2. `stg`へのマージ後、STG deploymentが生成されるのを待つ。
 3. `https://stg.query-learning-bb.pages.dev/`で、対象変更の主要フローと必要な回帰確認を実施する。
 4. 確認結果、対象コミット、STG URLを作業記録またはPull Requestへ残す。
 5. ユーザーから「本番反映してよい」と明示的なOKを受けるまで、`main`へのマージ・Push、本番デプロイ、Production URLでの受入完了宣言を行わない。
@@ -105,7 +105,7 @@ CSV、CSV取り込みスクリプト、テーブル定義、要件書などは�
 5. `main`からデプロイする。
 6. 認証なしで401、正しい認証情報で200になることを確認する。
 
-Preview deploymentを利用する場合もSecretを個別に設定する。設定漏れのPreviewは500で停止するため、不要ならPreviewの自動デプロイを無効にする。
+STG deploymentにもSecretを個別に設定する。設定漏れのSTGは500で停止するため、不要なら`stg`ブランチの自動デプロイを無効にする。
 
 ## 運用確認
 

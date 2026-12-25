@@ -29,7 +29,7 @@
 
 ## Query API実装の接続前提
 
-`POST /api/query` は既存のBasic認証middlewareの配下で動き、Cloudflare Hyperdrive binding `LEARNING_DB` を参照する。binding未設定・接続不能時は503の `database_unavailable` を返し、SQLiteには切り替えない。Hyperdrive IDは環境固有のためWrangler設定へ仮値を追加せず、DB管理者が承認したSTG接続でCloudflare PagesのPreview bindingを作成してから接続する。
+`POST /api/query` は既存のBasic認証middlewareの配下で動き、STG向けCloudflare設定のHyperdrive binding `LEARNING_DB` を参照する。binding未設定・接続不能時は503の `database_unavailable` を返し、SQLiteには切り替えない。binding IDは接続文字列やパスワードではなく環境ごとのHyperdrive設定IDであり、`Apps/wrangler.toml` の `[[env.preview.hyperdrive]]` にSTG用IDを設定する。資格情報はHyperdrive側で保持し、Wrangler設定、アプリ、ログへ接続文字列を置かない。STGブランチのデプロイ後も、実DBへの接続・権限・負荷確認が終わるまでは受け入れ完了としない。
 
 APIは読み取り専用トランザクション、PostgreSQL statement timeout、500行／100列の出力上限、入力サイズ上限、同時実行上限を適用する。Cloudflare側のHyperdrive origin connection limitも同時に調整する。これらのコード上の制御がDBロールの最小権限を代替することはない。
 

@@ -77,6 +77,34 @@ test("runs answer and judge in one read-only repeatable-read snapshot with bound
   assert.ok(calls.some((call) => call.text === "COMMIT"));
 });
 
+test("rejects results above the row or column cap without returning partial data", async () => {
+  for (const oversized of [
+    { fields: [{ name: "value" }], rows: Array.from({ length: 501 }, (_, index) => [index]) },
+    { fields: Array.from({ length: 101 }, (_, index) => ({ name: `column_${index}` })), rows: [[...Array(101).keys()]] },
+  ]) {
+    const calls = setup({ query: () => oversized });
+    const response = await api.onRequestPost(context(request({ sql: "SELECT 1" })));
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).error.code, "result_too_large");
+    assert.ok(calls.some((call) => call.text === "ROLLBACK"));
+    assert.equal(calls.some((call) => call.text === "COMMIT"), false);
+  }
+});
+
+test("maps PostgreSQL statement timeout without exposing driver details", async () => {
+  const calls = setup({ query: () => {
+    const error = new Error("internal statement timeout detail");
+    error.code = "57014";
+    throw error;
+  } });
+  const response = await api.onRequestPost(context(request({ sql: "SELECT pg_sleep(10)" })));
+  assert.equal(response.status, 408);
+  const body = await response.text();
+  assert.match(body, /timeout/);
+  assert.doesNotMatch(body, /internal statement timeout detail/);
+  assert.ok(calls.some((call) => call.text === "ROLLBACK"));
+});
+
 test("rejects a request when all global PostgreSQL concurrency slots are occupied", async () => {
   const calls = setup({ lock: false });
   const response = await api.onRequestPost(context(request({ sql: "SELECT 1" })));
