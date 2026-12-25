@@ -99,7 +99,7 @@ function getPool(context) {
 
 function publicError(error) {
   if (error?.code === "57014") return failure("timeout", "SQLの実行時間が上限を超えました。", 408);
-  if (typeof error?.code === "string" && (/^08/.test(error.code) || ["57P01", "57P02", "57P03"].includes(error.code))) {
+  if (typeof error?.code === "string" && (/^08/.test(error.code) || ["57P01", "57P02", "57P03", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(error.code))) {
     return failure("database_unavailable", "学習用データベースに接続できません。", 503);
   }
   return failure("query_failed", "SQLを実行できませんでした。入力内容を確認してください。", 400);
@@ -141,7 +141,7 @@ export async function onRequestPost(context) {
   let client;
   try {
     client = await db.connect();
-    await client.query("BEGIN READ ONLY");
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
     await client.query("SELECT set_config('lock_timeout', $1, true)", ["500ms"]);
     const results = [];
@@ -149,6 +149,7 @@ export async function onRequestPost(context) {
       const result = await client.query({
         text: `SELECT * FROM (${sql}) AS learning_result LIMIT ${MAX_ROWS + 1}`,
         query_timeout: QUERY_TIMEOUT_MS + 500,
+        rowMode: "array",
       });
       if (result.fields.length > MAX_COLUMNS || result.rows.length > MAX_ROWS) {
         await client.query("ROLLBACK");
@@ -156,7 +157,7 @@ export async function onRequestPost(context) {
       }
       results.push({
         columns: result.fields.map((field) => field.name),
-        rows: result.rows.map((row) => result.fields.map((field) => row[field.name])),
+        rows: result.rows,
       });
     }
     await client.query("COMMIT");
@@ -180,7 +181,7 @@ export async function onRequestGet(context) {
   let client;
   try {
     client = await db.connect();
-    await client.query("BEGIN READ ONLY");
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
     const result = await client.query(
       "SELECT table_name, table_type, column_name FROM information_schema.columns "
