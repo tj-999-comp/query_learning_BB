@@ -15,6 +15,7 @@ for asset in design-review.html design-review.css; do
 done
 cp "$app_root/_headers" "$public_dir/_headers"
 cp "$app_root/data/problems.json" "$public_dir/data/problems.json"
+cp "$app_root/data/postgres-problem-status.json" "$public_dir/data/postgres-problem-status.json"
 cp "$app_root/app/404.html" "$public_dir/404.html"
 python3 "$app_root/scripts/generate_problem_pages.py" \
   --template "$app_root/app/index.html" \

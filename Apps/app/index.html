@@ -90,6 +90,12 @@
             <div class="workspace-panes">
               <section class="query-pane" aria-labelledby="sql-editor-label">
                 <div class="editor-section">
+                  <label class="execution-mode-label" for="execution-mode">実行データ</label>
+                  <select id="execution-mode" class="execution-mode" disabled aria-describedby="execution-mode-help">
+                    <option value="sqlite">SQLiteスナップショット</option>
+                    <option value="latest">最新DB（要検証）</option>
+                  </select>
+                  <p id="execution-mode-help" class="execution-mode-help">最新DBの確認済み問題がありません。</p>
                   <label id="sql-editor-label" for="sql-editor">SQL</label>
                   <textarea id="sql-editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="SELECT ..."></textarea>
                   <div class="editor-actions">

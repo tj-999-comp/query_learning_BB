@@ -350,3 +350,8 @@ select:focus { border-color: var(--cyan); }
   .stats-grid { grid-template-columns: 1fr; }
   .stat-card { min-height: 0; }
 }
+
+.execution-mode-label { margin: 4px 0 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.execution-mode { width: 100%; min-height: 42px; border: 1px solid rgba(51, 51, 51, .22); border-radius: 12px; padding: 8px 12px; background: var(--white); color: var(--ink); font: inherit; }
+.execution-mode:disabled { opacity: .62; }
+.execution-mode-help { margin: 6px 0 16px; color: var(--muted); font-size: 12px; }
