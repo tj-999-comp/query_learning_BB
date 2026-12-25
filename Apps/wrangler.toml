@@ -1,5 +1,6 @@
 name = "query-learning-bb"
 compatibility_date = "2026-09-03"
+compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "./public"
 
 [[kv_namespaces]]

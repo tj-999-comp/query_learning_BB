@@ -1,0 +1,8 @@
+{
+  "name": "query-learning-bb-pages-functions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}

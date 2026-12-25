@@ -26,3 +26,9 @@
 未実施。接続情報、権限、DB管理者の承認、STGの観測情報は利用可能でない。この文書は検証計画であり、DB側の読み取り専用権限、範囲外データの遮断、実行時間・件数・同時実行制御、Site1影響の受入証跡を代替しない。DB管理者の承認後に実測値と日時、環境識別子、結果、残リスクを追記する。
 
 検証結果はJobChange #36/#37の一般公開・AWS移行設計に引き継ぐ。DBがSite1と共有の場合、接続poolと負荷影響を継続観測できる運用条件を明記する。
+
+## Query API実装の接続前提
+
+`POST /api/query` は既存のBasic認証middlewareの配下で動き、Cloudflare Hyperdrive binding `LEARNING_DB` を参照する。binding未設定・接続不能時は503の `database_unavailable` を返し、SQLiteには切り替えない。Hyperdrive IDは環境固有のためWrangler設定へ仮値を追加せず、DB管理者が承認したSTG接続でCloudflare PagesのPreview bindingを作成してから接続する。
+
+APIは読み取り専用トランザクション、PostgreSQL statement timeout、500行／100列の出力上限、入力サイズ上限、同時実行上限を適用する。Cloudflare側のHyperdrive origin connection limitも同時に調整する。これらのコード上の制御がDBロールの最小権限を代替することはない。
