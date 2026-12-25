@@ -119,9 +119,12 @@ export async function onRequestPost(context) {
   } catch {
     return failure("invalid_input", "リクエスト形式が正しくありません。", 400);
   }
-  let sql;
-  try { sql = validateSql(body?.sql); }
-  catch (error) {
+  let sqls;
+  try {
+    const requestedSqls = Array.isArray(body?.sqls) ? body.sqls : [body?.sql];
+    if (requestedSqls.length < 1 || requestedSqls.length > 2) throw new Error("invalid_sql");
+    sqls = requestedSqls.map(validateSql);
+  } catch (error) {
     const messages = {
       sql_too_large: ["input_too_large", "SQLの入力サイズが上限を超えました。", 413],
       multiple_statements: ["multiple_statements", "複数のSQLを一度に実行できません。", 400],
@@ -141,23 +144,62 @@ export async function onRequestPost(context) {
     await client.query("BEGIN READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
     await client.query("SELECT set_config('lock_timeout', $1, true)", ["500ms"]);
-    const result = await client.query({
-      text: `SELECT * FROM (${sql}) AS learning_result LIMIT ${MAX_ROWS + 1}`,
-      query_timeout: QUERY_TIMEOUT_MS + 500,
-    });
-    if (result.fields.length > MAX_COLUMNS) {
-      await client.query("ROLLBACK");
-      return failure("result_too_large", "結果の列数が上限を超えました。", 413);
-    }
-    if (result.rows.length > MAX_ROWS) {
-      await client.query("ROLLBACK");
-      return failure("result_too_large", "結果の行数が上限を超えました。", 413);
+    const results = [];
+    for (const sql of sqls) {
+      const result = await client.query({
+        text: `SELECT * FROM (${sql}) AS learning_result LIMIT ${MAX_ROWS + 1}`,
+        query_timeout: QUERY_TIMEOUT_MS + 500,
+      });
+      if (result.fields.length > MAX_COLUMNS || result.rows.length > MAX_ROWS) {
+        await client.query("ROLLBACK");
+        return failure("result_too_large", "結果の行数または列数が上限を超えました。", 413);
+      }
+      results.push({
+        columns: result.fields.map((field) => field.name),
+        rows: result.rows.map((row) => result.fields.map((field) => row[field.name])),
+      });
     }
     await client.query("COMMIT");
-    return json({
-      columns: result.fields.map((field) => field.name),
-      rows: result.rows.map((row) => result.fields.map((field) => row[field.name])),
-    });
+    return json({ results });
+  } catch (error) {
+    if (client) {
+      try { await client.query("ROLLBACK"); } catch { /* discard rollback details */ }
+    }
+    return publicError(error);
+  } finally {
+    client?.release();
+    activeQueries -= 1;
+  }
+}
+
+export async function onRequestGet(context) {
+  const db = getPool(context);
+  if (!db) return failure("database_unavailable", "学習用データベースに接続できません。", 503);
+  if (activeQueries >= MAX_CONCURRENT_QUERIES) return failure("busy", "実行要求が集中しています。少し待ってから再実行してください。", 429);
+  activeQueries += 1;
+  let client;
+  try {
+    client = await db.connect();
+    await client.query("BEGIN READ ONLY");
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
+    const result = await client.query(
+      "SELECT table_name, table_type, column_name FROM information_schema.columns "
+        + "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
+        + "ORDER BY table_schema, table_name, ordinal_position",
+    );
+    const schema = { tables: [], columnsByTable: {} };
+    const byKey = new Map();
+    for (const row of result.rows) {
+      const key = `${row.table_name}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, row.table_type);
+        schema.tables.push({ name: key, type: row.table_type === "VIEW" ? "view" : "table" });
+        schema.columnsByTable[key] = [];
+      }
+      schema.columnsByTable[key].push(row.column_name);
+    }
+    await client.query("COMMIT");
+    return json(schema);
   } catch (error) {
     if (client) {
       try { await client.query("ROLLBACK"); } catch { /* discard rollback details */ }

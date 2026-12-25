@@ -33,6 +33,8 @@ const state = {
   db: null,
   problems: [],
   selectedId: null,
+  postgresProblemIds: new Set(),
+  executionMode: "sqlite",
   editor: null,
   schema: { tables: [], columnsByTable: {} },
   progress: loadProgress(),
@@ -72,6 +74,8 @@ const elements = {
   questionColumns: document.querySelector("#question-columns"),
   favoriteButton: document.querySelector("#favorite-button"),
   sqlEditor: document.querySelector("#sql-editor"),
+  executionMode: document.querySelector("#execution-mode"),
+  executionModeHelp: document.querySelector("#execution-mode-help"),
   runButton: document.querySelector("#run-button"),
   submitButton: document.querySelector("#submit-button"),
   answerButton: document.querySelector("#answer-button"),
@@ -562,6 +566,7 @@ function selectProblem(problemId) {
   elements.questionView.classList.remove("hidden");
   initializeSqlEditor();
   if (state.editor) state.editor.refresh();
+  updateExecutionModeControl(problem);
   elements.questionCategory.textContent = problem.category;
   elements.questionTitleText.innerHTML = problemTitleMarkup(problem);
   elements.questionDifficulty.textContent = `難易度 ${difficultyStars(problem.difficulty)}`;
@@ -1114,18 +1119,58 @@ async function loadDatabaseBytes(manifest) {
   return combined;
 }
 
-function runCurrentQuery(submit) {
+async function runCurrentQuery(submit) {
   const problem = selectedProblem();
   if (!problem) return;
+  const useLatest = state.executionMode === "latest";
+  if (useLatest && !state.postgresProblemIds.has(problem.id)) {
+    showError("この問題は最新DBモードでの検証が完了していません。");
+    return;
+  }
+  elements.runButton.disabled = true;
+  elements.submitButton.disabled = true;
+  elements.feedback.className = "feedback";
+  elements.feedback.textContent = useLatest ? "最新DBで実行中…" : "SQLiteで実行中…";
   try {
-    const actual = execute(getEditorValue());
-    renderResult(actual);
-    if (!submit) {
-      elements.feedback.className = "feedback";
-      elements.feedback.textContent = "";
-      return;
+    let actual;
+    let expected;
+    if (useLatest) {
+      const sqls = [getEditorValue()];
+      if (submit) sqls.push(problem.judgeSql || problem.referenceSql || problem.answerSql);
+      const response = await fetch("/api/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sqls }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const messages = {
+          database_unavailable: "最新DBに接続できません。SQLiteの結果は表示していません。",
+          timeout: "SQLの実行時間が上限を超えました。",
+          result_too_large: "結果が表示上限を超えました。SQLを絞り込んでください。",
+          busy: "実行要求が集中しています。少し待って再実行してください。",
+          read_only_only: "読み取り用のSELECT文のみ実行できます。",
+          multiple_statements: "複数のSQLを一度に実行できません。",
+        };
+        throw new Error(messages[payload.error?.code] || payload.error?.message || "最新DBでSQLを実行できませんでした。");
+      }
+      const result = payload.results?.[0];
+      if (!result || !Array.isArray(result.columns) || !Array.isArray(result.rows)) {
+        throw new Error("最新DBの応答形式が正しくありません。");
+      }
+      actual = { columns: result.columns, values: result.rows };
+      if (submit) {
+        const judge = payload.results?.[1];
+        if (!judge) throw new Error("採点結果を取得できませんでした。");
+        expected = { columns: judge.columns, values: judge.rows };
+      }
+    } else {
+      actual = execute(getEditorValue());
+      if (submit) expected = execute(problem.judgeSql || problem.referenceSql || problem.answerSql);
     }
-    const expected = execute(problem.judgeSql || problem.referenceSql || problem.answerSql);
+    renderResult(actual);
+    elements.feedback.textContent = "";
+    if (!submit) return;
     if (resultsMatch(actual, expected, problem.resultSpec || problem.comparison)) {
       state.progress.completed[problem.id] = true;
       saveProgress();
@@ -1138,7 +1183,24 @@ function runCurrentQuery(submit) {
     }
   } catch (error) {
     showError(error instanceof Error ? error.message : "SQLの実行に失敗しました。");
+  } finally {
+    elements.runButton.disabled = false;
+    elements.submitButton.disabled = false;
   }
+}
+
+function updateExecutionModeControl(problem = selectedProblem()) {
+  if (!elements.executionMode) return;
+  const eligible = Boolean(problem && state.postgresProblemIds.has(problem.id));
+  elements.executionMode.disabled = !eligible;
+  if (!eligible && state.executionMode === "latest") {
+    state.executionMode = "sqlite";
+    elements.executionMode.value = "sqlite";
+  }
+  elements.executionMode.value = state.executionMode;
+  elements.executionModeHelp.textContent = eligible
+    ? "この問題は最新DBでの回答・採点を検証済みです。"
+    : "この問題は最新DBモードで未検証のため、SQLiteを使用します。";
 }
 
 function escapeHtml(value) {
@@ -1150,6 +1212,11 @@ async function loadData() {
     const problemsResponse = await fetch(`${DATA_ROOT}/problems.json`);
     if (!problemsResponse.ok) throw new Error("問題定義を読み込めませんでした。");
     state.problems = await problemsResponse.json();
+    const compatibilityResponse = await fetch(`${DATA_ROOT}/postgres-problem-status.json`);
+    if (compatibilityResponse.ok) {
+      const compatibility = await compatibilityResponse.json();
+      state.postgresProblemIds = new Set(Array.isArray(compatibility.verifiedProblemIds) ? compatibility.verifiedProblemIds : []);
+    }
     await synchronizeProgress();
     populateCategoryFilter();
     renderProgress();
@@ -1225,6 +1292,28 @@ elements.favoriteButton.addEventListener("click", () => {
   state.progress.favorites[state.selectedId] = !state.progress.favorites[state.selectedId];
   saveProgress();
   updateFavoriteButton();
+});
+elements.executionMode.addEventListener("change", async () => {
+  state.executionMode = elements.executionMode.value === "latest" ? "latest" : "sqlite";
+  updateExecutionModeControl();
+  if (state.executionMode === "latest") {
+    try {
+      const response = await fetch("/api/query", { headers: { Accept: "application/json" } });
+      const schema = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(schema.tables) || !schema.columnsByTable) {
+        throw new Error("最新DBのスキーマを読み込めませんでした。");
+      }
+      state.schema = schema;
+    } catch (error) {
+      state.executionMode = "sqlite";
+      elements.executionMode.value = "sqlite";
+      state.schema = state.db ? loadSqlSchema(state.db) : { tables: [], columnsByTable: {} };
+      showError(error instanceof Error ? error.message : "最新DBのスキーマを読み込めませんでした。");
+    }
+  } else {
+    state.schema = state.db ? loadSqlSchema(state.db) : { tables: [], columnsByTable: {} };
+  }
+  if (state.editor) state.editor.refresh();
 });
 elements.runButton.addEventListener("click", () => runCurrentQuery(false));
 elements.submitButton.addEventListener("click", () => runCurrentQuery(true));

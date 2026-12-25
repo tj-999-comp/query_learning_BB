@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import pg from "pg";
 
 const { Client } = pg;
@@ -7,6 +7,7 @@ if (!databaseUrl) {
   console.error("LEARNING_DATABASE_URL is required; provide a protected STG read-only connection.");
   process.exit(2);
 }
+const writeStatus = process.argv.includes("--write-status");
 const requested = new Set(process.argv.slice(2).filter((value) => !value.startsWith("--")));
 const problems = JSON.parse(await readFile(new URL("../data/problems.json", import.meta.url), "utf8"));
 const selected = requested.size ? problems.filter((problem) => requested.has(problem.id)) : problems;
@@ -75,4 +76,13 @@ try {
 for (const outcome of outcomes) console.log(`${outcome.id}\t${outcome.status}${outcome.sqlstate ? `\t${outcome.sqlstate}` : ""}`);
 const failures = outcomes.filter((outcome) => outcome.status !== "pass").length;
 console.log(`Validated ${outcomes.length} problems; ${failures} failed.`);
+if (writeStatus && !failures && outcomes.length) {
+  const status = {
+    verifiedProblemIds: outcomes.map((outcome) => outcome.id),
+    verifiedAt: new Date().toISOString(),
+    environment: process.env.LEARNING_DB_ENVIRONMENT || "STG",
+  };
+  await writeFile(new URL("../data/postgres-problem-status.json", import.meta.url), `${JSON.stringify(status, null, 2)}\n`);
+  console.log(`Wrote compatibility status for ${outcomes.length} problems.`);
+}
 if (failures) process.exitCode = 1;
