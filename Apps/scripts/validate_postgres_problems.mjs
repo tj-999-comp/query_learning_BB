@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { validateOneProblem } from "./postgres_problem_validator.mjs";
+import { safeSqlstate, validateOneProblem } from "./postgres_problem_validator.mjs";
 
 const databaseUrl = process.env.LEARNING_DATABASE_URL;
 if (!databaseUrl) {
@@ -27,7 +27,7 @@ try {
   await client.query("ROLLBACK");
 } catch (error) {
   try { await client.query("ROLLBACK"); } catch { /* connection may not be established */ }
-  console.error(`PostgreSQL validation could not complete (SQLSTATE ${error.code || "unknown"}).`);
+  console.error(`PostgreSQL validation could not complete (SQLSTATE ${safeSqlstate(error)}).`);
   process.exitCode = 2;
 } finally {
   await client.end().catch(() => {});

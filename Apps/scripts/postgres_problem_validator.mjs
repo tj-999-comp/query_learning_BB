@@ -1,5 +1,11 @@
 import { resultsMatch } from "./postgres_result_comparison.mjs";
 
+export function safeSqlstate(error) {
+  return typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)
+    ? error.code
+    : "unknown";
+}
+
 export async function validateOneProblem(client, problem, sequence) {
   const savepoint = `problem_${sequence}`;
   try {
@@ -12,6 +18,6 @@ export async function validateOneProblem(client, problem, sequence) {
   } catch (error) {
     try { await client.query(`ROLLBACK TO SAVEPOINT ${savepoint}`); } catch { /* transaction may be unavailable */ }
     try { await client.query(`RELEASE SAVEPOINT ${savepoint}`); } catch { /* transaction may be unavailable */ }
-    return { id: problem.id, status: "sql_error", sqlstate: error.code || "unknown" };
+    return { id: problem.id, status: "sql_error", sqlstate: safeSqlstate(error) };
   }
 }
