@@ -209,9 +209,14 @@ export async function onRequestGet(context) {
       return failure("busy", "実行要求が集中しています。少し待ってから再実行してください。", 429);
     }
     const result = await client.query(
-      "SELECT table_schema, table_name, table_type, column_name FROM information_schema.columns "
-        + "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
-        + "ORDER BY table_schema, table_name, ordinal_position",
+      "SELECT columns.table_schema, columns.table_name, tables.table_type, columns.column_name "
+        + "FROM information_schema.columns AS columns "
+        + "JOIN information_schema.tables AS tables "
+        + "ON tables.table_catalog = columns.table_catalog "
+        + "AND tables.table_schema = columns.table_schema "
+        + "AND tables.table_name = columns.table_name "
+        + "WHERE columns.table_schema NOT IN ('pg_catalog', 'information_schema') "
+        + "ORDER BY columns.table_schema, columns.table_name, columns.ordinal_position",
     );
     const schema = { tables: [], columnsByTable: {} };
     const groups = new Map();

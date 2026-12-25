@@ -167,20 +167,26 @@ test("maps network failures without exposing driver details", async () => {
 
 test("keeps same-named tables from different schemas distinct in completion metadata", async () => {
   setup();
+  let metadataQuery;
   globalThis.__queryApiTestState.connect = async () => ({
     async query(input) {
       const text = typeof input === "string" ? input : input.text;
       if (text.includes("pg_try_advisory_xact_lock")) return { rows: [{ acquired: true }] };
-      if (text.includes("information_schema.columns")) return { rows: [
-        { table_schema: "public", table_name: "games", table_type: "BASE TABLE", column_name: "id" },
-        { table_schema: "archive", table_name: "games", table_type: "BASE TABLE", column_name: "legacy_id" },
-      ] };
+      if (text.includes("information_schema.columns")) {
+        metadataQuery = text;
+        return { rows: [
+          { table_schema: "public", table_name: "games", table_type: "BASE TABLE", column_name: "id" },
+          { table_schema: "archive", table_name: "games", table_type: "BASE TABLE", column_name: "legacy_id" },
+        ] };
+      }
       return { rows: [] };
     },
     release() {},
   });
   const response = await api.onRequestGet({ env: { LEARNING_DB: { connectionString: "postgres://test.invalid/db" } } });
   assert.equal(response.status, 200);
+  assert.match(metadataQuery, /JOIN information_schema\.tables AS tables/);
+  assert.match(metadataQuery, /tables\.table_type/);
   const schema = await response.json();
   assert.deepEqual(schema.tables.map((table) => table.name).sort(), ["archive.games", "public.games"]);
   assert.deepEqual(schema.columnsByTable["public.games"], ["id"]);
