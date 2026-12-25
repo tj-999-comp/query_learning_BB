@@ -10,14 +10,27 @@ SQLiteに含まれるテーブルは `games`、`game_team_stats`、`player_affil
 
 ## PostgreSQLとの対応
 
-PostgreSQLへの接続情報、スキーマ一覧、権限、データ時点をこのリポジトリや作業環境では確認できていない。したがって、SQLiteのテーブル・列がスタッツ用PostgreSQLのどのスキーマ／オブジェクトに対応するか、行数・更新時刻・欠損が一致するかは未確定。SQLite名をPostgreSQL名と同一だと仮定して接続設定や教材SQLを確定しない。
+DB管理者が共有したSTGカタログ一覧には、SQLiteと同名の8つの `BASE TABLE` が記載されている。教材表の候補は次の8表とする。
 
-確定に必要な読み取り専用の棚卸しは次のとおり。
+| SQLite表 | STG側の候補 | 候補として確認できた情報 |
+| --- | --- | --- |
+| `games` | `games` | 同名の `BASE TABLE` |
+| `game_team_stats` | `game_team_stats` | 同名の `BASE TABLE` |
+| `player_affiliations` | `player_affiliations` | 同名の `BASE TABLE` |
+| `player_game_stats` | `player_game_stats` | 同名の `BASE TABLE` |
+| `player_name_history` | `player_name_history` | 同名の `BASE TABLE` |
+| `players` | `players` | 同名の `BASE TABLE` |
+| `team_name_history` | `team_name_history` | 同名の `BASE TABLE` |
+| `teams` | `teams` | 同名の `BASE TABLE` |
 
-1. DB管理者からSTG用の読み取り専用接続を受け取り、秘密値はCloudflare側のSecret/Bindingだけに登録する。
-2. 利用可能なスキーマ、テーブル／ビュー、列名・型、主キー／参照関係を読み取り専用メタデータ問い合わせで採取する。
+これは名前が一致する教材候補の確認であり、正確なスキーマ、列名・型、行内容、制約、データ鮮度、実効権限まで同等だと確認したものではない。DB管理者からSTG専用ロール作成と権限付与の完了報告を受けているが、接続経由での実効権限確認は未実施。`data_patch_*` のバックアップ表やSQLiteにない別オブジェクトは教材候補に含めない。
+
+確定に必要な次の棚卸しは、承認されたSTG確認時に読み取り専用で行う。
+
+1. 接続先のスキーマと、専用ロールから見える表・列・型を採取する。接続文字列やパスワードはチャット、Issue、リポジトリへ記載しない。
+2. 8つの候補表それぞれについて主キー・参照関係と必要列を確認する。
 3. Site1で反映確認済みの代表試合キーを共有し、試合日・得点・主要集計・更新時刻をSQLiteとSTG PostgreSQLで突合する。
-4. 対応表をこの文書に追記し、教材対象スキーマ、テーブル、列、対象期間、鮮度基準、NULLの扱いを確定する。
+4. 対応表に実測結果を追記し、教材対象スキーマ、列、対象期間、鮮度基準、NULLの扱いを確定する。
 
 ## 接続方式の判断
 
@@ -25,9 +38,9 @@ PostgreSQLへの接続情報、スキーマ一覧、権限、データ時点を�
 
 ## 未完了の外部確認
 
-- DB管理者によるSTG接続・権限・負荷試験の承認
-- PostgreSQLとSQLiteのオブジェクト対応表、およびデータ時点の照合
+- STG専用ロールの実効権限と、8つの候補表以外へアクセスできないこと
+- PostgreSQLとSQLiteの列・型・参照関係、およびデータ時点の照合
 - 代表試合キーと「最新」の鮮度基準
-- CloudflareからSTG DBへのネットワーク到達性とSecret/Binding設定
+- Hyperdrive経由の読み取り接続、実測負荷、Site1への影響
 
 これらが揃うまでは、最新データへの実接続、権限・負荷の実測、STG受入結果を完了済みとして扱わない。
