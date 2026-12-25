@@ -8,6 +8,7 @@ const MAX_COLUMNS = 100;
 const QUERY_TIMEOUT_MS = 3000;
 const CONNECTION_TIMEOUT_MS = 2000;
 const MAX_CONCURRENT_QUERIES = 4;
+const ADVISORY_LOCK_NAMESPACE = 1366598471;
 let activeQueries = 0;
 let pool;
 
@@ -82,6 +83,18 @@ function validateSql(input) {
   return input.trim().replace(/;\s*$/, "");
 }
 
+
+async function acquireGlobalQuerySlot(client) {
+  for (let slot = 0; slot < MAX_CONCURRENT_QUERIES; slot += 1) {
+    const result = await client.query(
+      "SELECT pg_try_advisory_xact_lock($1, $2) AS acquired",
+      [ADVISORY_LOCK_NAMESPACE, slot],
+    );
+    if (result.rows[0]?.acquired === true) return true;
+  }
+  return false;
+}
+
 function getPool(context) {
   const connectionString = context.env.LEARNING_DB?.connectionString;
   if (!connectionString) return null;
@@ -144,6 +157,10 @@ export async function onRequestPost(context) {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
     await client.query("SELECT set_config('lock_timeout', $1, true)", ["500ms"]);
+    if (!(await acquireGlobalQuerySlot(client))) {
+      await client.query("ROLLBACK");
+      return failure("busy", "実行要求が集中しています。少し待ってから再実行してください。", 429);
+    }
     const results = [];
     for (const sql of sqls) {
       const result = await client.query({
@@ -183,21 +200,28 @@ export async function onRequestGet(context) {
     client = await db.connect();
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [`${QUERY_TIMEOUT_MS}ms`]);
+    if (!(await acquireGlobalQuerySlot(client))) {
+      await client.query("ROLLBACK");
+      return failure("busy", "実行要求が集中しています。少し待ってから再実行してください。", 429);
+    }
     const result = await client.query(
-      "SELECT table_name, table_type, column_name FROM information_schema.columns "
+      "SELECT table_schema, table_name, table_type, column_name FROM information_schema.columns "
         + "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
         + "ORDER BY table_schema, table_name, ordinal_position",
     );
     const schema = { tables: [], columnsByTable: {} };
-    const byKey = new Map();
+    const groups = new Map();
+    const counts = new Map();
     for (const row of result.rows) {
-      const key = `${row.table_name}`;
-      if (!byKey.has(key)) {
-        byKey.set(key, row.table_type);
-        schema.tables.push({ name: key, type: row.table_type === "VIEW" ? "view" : "table" });
-        schema.columnsByTable[key] = [];
-      }
-      schema.columnsByTable[key].push(row.column_name);
+      const key = `${row.table_schema}.${row.table_name}`;
+      if (!groups.has(key)) groups.set(key, { ...row, columns: [] });
+      groups.get(key).columns.push(row.column_name);
+    }
+    for (const table of groups.values()) counts.set(table.table_name, (counts.get(table.table_name) || 0) + 1);
+    for (const [key, table] of groups) {
+      const name = counts.get(table.table_name) > 1 ? key : table.table_name;
+      schema.tables.push({ name, type: table.table_type === "VIEW" ? "view" : "table" });
+      schema.columnsByTable[name] = table.columns;
     }
     await client.query("COMMIT");
     return json(schema);

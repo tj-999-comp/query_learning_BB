@@ -5,10 +5,10 @@
 - 学習用の専用DBロールを使い、必要な教材スキーマの必要オブジェクトに `SELECT` だけを許可する。既定スキーマや将来追加テーブルに暗黙アクセスできないよう、PUBLIC権限も確認する。
 - 接続資格情報はCloudflareのサーバー側Binding/Secretで管理する。ブラウザ応答、ビルド成果物、ログ、エラー本文に接続先や資格情報を含めない。
 - APIで `SELECT` または `WITH ... SELECT` の単一文だけを許可し、コメント／文字列／引用識別子を考慮したパーサーで文の終端を判定する。DBロールも読み取り専用にし、アプリ側検査だけに依存しない。
-- DB statement timeout、API全体のdeadline、結果行数と列数の上限、同時実行枠をそれぞれ設定する。上限超過やtimeout時は部分結果を成功として返さない。
+- DB statement timeout、driver query timeout、結果行数と列数の上限を設定する。同時実行枠はPostgreSQLのtransaction-level advisory lockで4枠に制限し、Cloudflare Workerの複数インスタンス間でも共有する。上限超過やtimeout時は部分結果を成功として返さない。
 - エラーは入力不正、timeout、接続不能、実行失敗に分類した汎用メッセージで返す。SQL本文、DBホスト、内部例外を通常ログに出さない。
 
-具体的な閾値はDB性能とCloudflareの実行制約を測定してから設定し、データを確認せず固定値を安全性の根拠にしない。まずの受入案はstatement timeout 3秒、返却最大500行、1利用者あたり同時1件、サービス全体の同時実行上限を設定可能とする。計測結果に応じて管理者と調整する。
+具体的な閾値はDB性能とCloudflareの実行制約を測定してから調整する。初期値はstatement timeout 3秒、返却最大500行・100列、APIインスタンスあたり4件、PostgreSQL全体で共有するadvisory lock枠4件。計測結果に応じて管理者と調整する。
 
 ## STG検証手順
 
@@ -23,7 +23,7 @@
 
 ## 現時点の検証状態
 
-未実施。接続情報、権限、DB管理者の承認、STGの観測情報は利用可能でない。この文書は検証計画であり、DB側の読み取り専用権限、範囲外データの遮断、実行時間・件数・同時実行制御、Site1影響の受入証跡を代替しない。DB管理者の承認後に実測値と日時、環境識別子、結果、残リスクを追記する。
+未実施。接続情報、権限、STGの観測情報はこの実行環境から利用できない。この文書は検証計画であり、DB側の読み取り専用権限、範囲外データの遮断、実行時間・件数・同時実行制御、Site1影響の受入証跡を代替しない。DB管理者の承認後に実測値と日時、環境識別子、結果、残リスクを追記する。
 
 検証結果はJobChange #36/#37の一般公開・AWS移行設計に引き継ぐ。DBがSite1と共有の場合、接続poolと負荷影響を継続観測できる運用条件を明記する。
 
@@ -32,3 +32,8 @@
 `POST /api/query` は既存のBasic認証middlewareの配下で動き、Cloudflare Hyperdrive binding `LEARNING_DB` を参照する。binding未設定・接続不能時は503の `database_unavailable` を返し、SQLiteには切り替えない。Hyperdrive IDは環境固有のためWrangler設定へ仮値を追加せず、DB管理者が承認したSTG接続でCloudflare PagesのPreview bindingを作成してから接続する。
 
 APIは読み取り専用トランザクション、PostgreSQL statement timeout、500行／100列の出力上限、入力サイズ上限、同時実行上限を適用する。Cloudflare側のHyperdrive origin connection limitも同時に調整する。これらのコード上の制御がDBロールの最小権限を代替することはない。
+
+
+## サービス全体の同時実行枠
+
+APIは、各リクエストがread-only transaction内で固定namespaceの4つのPostgreSQL transaction-level advisory lockのどれかを獲得した場合だけSQLを実行する。ロックはcommit/rollback時に解放されるため、異なるCloudflare Worker isolateからの要求も同じDB上の枠を共有する。枠が満杯なら429を返す。DBロールが `pg_try_advisory_xact_lock(integer, integer)` を実行できること、Cloudflare経由の複数接続間でロックが共有されること、ロック取得がread-only transactionで許可されることをSTGで確認する。実測前は受入完了としない。
