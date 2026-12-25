@@ -105,6 +105,47 @@ test("maps PostgreSQL statement timeout without exposing driver details", async 
   assert.ok(calls.some((call) => call.text === "ROLLBACK"));
 });
 
+test("logs only a validated SQLSTATE for unexpected database errors", async () => {
+  const calls = setup({ query: () => {
+    const error = new Error("secret host, SQL, and password detail");
+    error.code = "42501";
+    throw error;
+  } });
+  const originalError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    const response = await api.onRequestPost(context(request({ sql: "SELECT 1" })));
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, "query_failed");
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(logged, [["[query-api] database operation failed", { sqlstate: "42501" }]]);
+  assert.equal(JSON.stringify(logged).includes("secret"), false);
+  assert.ok(calls.some((call) => call.text === "ROLLBACK"));
+});
+
+test("does not log arbitrary driver codes or error details", async () => {
+  setup({ query: () => {
+    const error = new Error("driver detail includes a hostname");
+    error.code = "custom-secret-host";
+    throw error;
+  } });
+  const originalError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    const response = await api.onRequestPost(context(request({ sql: "SELECT 1" })));
+    assert.equal(response.status, 400);
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(logged, [["[query-api] database operation failed", { sqlstate: "unknown" }]]);
+  assert.equal(JSON.stringify(logged).includes("custom-secret-host"), false);
+  assert.equal(JSON.stringify(logged).includes("hostname"), false);
+});
+
 test("rejects a request when all global PostgreSQL concurrency slots are occupied", async () => {
   const calls = setup({ lock: false });
   const response = await api.onRequestPost(context(request({ sql: "SELECT 1" })));

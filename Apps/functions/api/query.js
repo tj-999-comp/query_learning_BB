@@ -115,6 +115,10 @@ function publicError(error) {
   if (typeof error?.code === "string" && (/^08/.test(error.code) || ["57P01", "57P02", "57P03", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(error.code))) {
     return failure("database_unavailable", "学習用データベースに接続できません。", 503);
   }
+  const diagnosticCode = typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)
+    ? error.code
+    : "unknown";
+  console.error("[query-api] database operation failed", { sqlstate: diagnosticCode });
   return failure("query_failed", "SQLを実行できませんでした。入力内容を確認してください。", 400);
 }
 

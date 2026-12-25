@@ -6,7 +6,7 @@
 - 接続資格情報はCloudflareのサーバー側Binding/Secretで管理する。ブラウザ応答、ビルド成果物、ログ、エラー本文に接続先や資格情報を含めない。
 - APIで `SELECT` または `WITH ... SELECT` の単一文だけを許可し、コメント／文字列／引用識別子を考慮したパーサーで文の終端を判定する。DBロールも読み取り専用にし、アプリ側検査だけに依存しない。
 - DB statement timeout、driver query timeout、結果行数と列数の上限を設定する。同時実行枠はPostgreSQLのtransaction-level advisory lockで4枠に制限し、Cloudflare Workerの複数インスタンス間でも共有する。上限超過やtimeout時は部分結果を成功として返さない。
-- エラーは入力不正、timeout、接続不能、実行失敗に分類した汎用メッセージで返す。SQL本文、DBホスト、内部例外を通常ログに出さない。
+- エラーは入力不正、timeout、接続不能、実行失敗に分類した汎用メッセージで返す。SQL本文、DBホスト、内部例外はログに出さず、予期しない実行失敗を調べる場合も形式を検証した5文字のPostgreSQL SQLSTATEだけを記録する。
 
 具体的な閾値はDB性能とCloudflareの実行制約を測定してから調整する。初期値はstatement timeout 3秒、返却最大500行・100列、APIインスタンスあたり4件、PostgreSQL全体で共有するadvisory lock枠4件。計測結果に応じて管理者と調整する。
 
